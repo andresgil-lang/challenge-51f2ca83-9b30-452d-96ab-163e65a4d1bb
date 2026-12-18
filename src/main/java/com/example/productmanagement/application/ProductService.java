@@ -5,6 +5,7 @@ import com.example.productmanagement.infrastructure.ProductRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Service
@@ -26,7 +27,7 @@ public class ProductService {
     }
 
     public Product createProduct(Product product) {
-        if (product.getPrice() < 0) {
+        if (product.getPrice().compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("El precio no puede ser negativo");
         }
         return productRepository.save(product);
