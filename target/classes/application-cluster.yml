@@ -1,13 +1,22 @@
-# Perfil opcional para despliegue con MongoDB Replica Set (aplicación práctica del Teorema CAP)
+# Perfil opcional para despliegue en MongoDB Replica Set aplicando estrategia CP (Consistencia + Tolerancia a Particiones)
 # Activar con: --spring.profiles.active=cluster
 #
-# - w=majority: garantiza consistencia fuerte en escrituras (CP) confirmando en la mayoría de nodos.
-# - retryWrites=true & retryReads=true: reintenta automáticamente ante fallos transitorios o elección de Primary.
-# - readPreference=secondaryPreferred: mejora la disponibilidad de lecturas (AP) usando nodos Secondary si el Primary no responde.
-# - serverSelectionTimeoutMS / connectTimeoutMS: evita bloqueos indefinidos ante particiones de red (fail-fast -> 503).
+# - readPreference=primary: todas las lecturas van al nodo primario para garantizar datos actualizados.
+# - w=majority & readConcernLevel=majority: confirma escrituras y lecturas sobre la mayoría de réplicas.
+# - retryWrites=true & retryReads=true: tolera micro-cortes o elecciones breves de primario.
 
 spring:
   data:
     mongodb:
-      uri: mongodb://mongo-primary:27017,mongo-secondary-1:27017,mongo-secondary-2:27017/productmanagement?replicaSet=rs0&w=majority&retryWrites=true&retryReads=true&readPreference=secondaryPreferred&serverSelectionTimeoutMS=5000&connectTimeoutMS=3000
+      uri: mongodb://mongo-primary:27017,mongo-secondary-1:27017,mongo-secondary-2:27017/productmanagement?replicaSet=rs0&w=majority&readConcernLevel=majority&readPreference=primary&retryWrites=true&retryReads=true
       auto-index-creation: true
+
+app:
+  cap:
+    mode: CP
+    write-concern: majority
+    read-concern: majority
+    server-selection-timeout-ms: 5000
+    connect-timeout-ms: 3000
+    max-retries: 2
+    retry-delay-ms: 150

@@ -5,3 +5,13 @@ spring:
     mongodb:
       uri: mongodb://localhost:27017/productmanagement
       auto-index-creation: true
+
+app:
+  cap:
+    mode: CP
+    write-concern: acknowledged
+    read-concern: local
+    server-selection-timeout-ms: 5000
+    connect-timeout-ms: 3000
+    max-retries: 2
+    retry-delay-ms: 150

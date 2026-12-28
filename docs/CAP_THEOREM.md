@@ -1,34 +1,26 @@
 # Aplicación del Teorema CAP en el Sistema de Gestión de Productos
 
-## ¿Qué implica el Teorema CAP en este proyecto?
+## Decisión elegida: CP (Consistencia + Tolerancia al Particionamiento)
 
-En un sistema distribuido donde la API y la base de datos se comunican por red, siempre existe la posibilidad de que ocurra una caída o un corte de comunicación entre nodos (una partición de red). El Teorema CAP plantea que, cuando eso sucede, no es posible garantizar al 100% la consistencia y la disponibilidad al mismo tiempo: hay que decidir qué priorizar en cada caso.
+Después de analizar las reglas de negocio y la arquitectura actual del proyecto (Spring Boot con MongoDB), la decisión tomada para este sistema es aplicar un enfoque **CP**.
 
-En nuestro sistema de gestión de productos usamos Spring Boot conectado a MongoDB. Por su diseño, MongoDB prioriza la consistencia (modelo CP) cuando trabaja en un Replica Set, ya que solo un nodo primario acepta escrituras y replica los cambios a los nodos secundarios. Si el primario queda aislado, el resto del clúster elige un nuevo primario para evitar que dos nodos guarden versiones contradictorias de los mismos datos.
+El motivo es directo: en un sistema de gestión de productos manejamos precios, inventario (stock) y nombres únicos. Si priorizáramos disponibilidad a toda costa (modelo AP) aceptando consistencia eventual, durante una partición de red podrían registrarse dos productos con el mismo nombre, venderse unidades que ya no existen en stock o sobrescribirse cambios de precio sin avisar. Por otro lado, el modelo CA no es realista en sistemas distribuidos porque los fallos de red entre la aplicación y la base de datos pueden ocurrir en cualquier momento.
 
-## Equilibrio entre consistencia y disponibilidad
+Con una estrategia **CP**, si ocurre una partición de red o el nodo principal de MongoDB deja de responder, el sistema prefiere detener temporalmente las operaciones y responder de forma controlada antes que exponer o guardar información inconsistente. Además, esta decisión encaja de forma natural con MongoDB, que en un despliegue con Replica Set opera como CP: solo el nodo primario acepta escrituras y, si cae, el clúster elige un nuevo primario siempre que exista quórum.
 
-No todas las operaciones sobre los productos tienen el mismo nivel de riesgo si los datos tardan unos milisegundos en sincronizarse. Por eso, la mejor forma de equilibrar el sistema es aplicar criterios distintos según el tipo de operación:
+## Cómo implementamos la estrategia CP en el código
 
-- **Escrituras (crear, actualizar y eliminar productos):** Aquí priorizamos la **consistencia (CP)**. Operaciones como validar que no existan nombres duplicados, cambiar un precio o modificar el stock no pueden hacerse con información desactualizada. En un entorno con varios nodos, estas operaciones deben ir al nodo primario y confirmarse en la mayoría del clúster (`w=majority`). Si la red falla y no se puede garantizar esa confirmación, es preferible rechazar la operación antes que guardar datos incorrectos o duplicados.
+Para que la decisión no se quede solo en teoría, implementamos tres mecanismos concretos en el proyecto:
 
-- **Lecturas del catálogo (consultar productos):** Aquí podemos priorizar la **disponibilidad (AP)** aceptando una consistencia eventual. Si un usuario está navegando el listado de productos y el nodo primario está caído o en proceso de elección, el sistema puede responder usando un nodo secundario (`secondaryPreferred`) o una caché temporal. Que un cambio de precio tarde unos milisegundos en reflejarse en el listado suele ser mucho menos grave que dejar el catálogo completamente caído.
+1. **Configuración de consistencia y manejo de réplicas (`MongoConsistencyConfig`):**
+   Configuramos el cliente de MongoDB para leer siempre desde el nodo primario (`ReadPreference.primary()`), evitando lecturas desactualizadas de réplicas atrasadas. En el entorno local (`application.yml`) las escrituras usan `acknowledged` para seguir funcionando con MongoDB standalone, mientras que en el perfil de clúster (`application-cluster.yml`) se exige confirmación de la mayoría de nodos (`w=majority` y `readConcern=majority`). También configuramos timeouts acotados de conexión y selección de servidor para no dejar peticiones colgadas si hay un corte de red.
 
-## ¿Cómo sigue operando el sistema ante una partición de red?
+2. **Resolución de conflictos de concurrencia (`@Version` en `Product`):**
+   Agregamos control de concurrencia optimista mediante `@Version` en la entidad `Product` y expusimos el campo `version` en `ProductDTO`. Si dos usuarios o procesos intentan actualizar el mismo producto al mismo tiempo (o si alguien envía una versión desactualizada en un `PUT`), el sistema detecta el conflicto en lugar de pisar los cambios silenciosamente y responde con `409 Conflict` indicando que se consulte la versión más reciente.
 
-Dependiendo de dónde ocurra el fallo, el comportamiento sería el siguiente:
+3. **Tolerancia a fallos transitorios y sacrificio controlado de disponibilidad (`ConsistencyExecutor` y `GlobalExceptionHandler`):**
+   Cuando ocurre una falla momentánea de red o una elección rápida de nodo primario (`TransientDataAccessResourceException`), `ConsistencyExecutor` realiza un número acotado de reintentos breves para absorber el micro-corte sin perder consistencia. Si la partición persiste o la base de datos queda inaccesible (`DataAccessResourceFailureException`), el sistema falla rápido y `GlobalExceptionHandler` devuelve `503 Service Unavailable`, dejando claro que el servicio no está disponible temporalmente.
 
-1. **Si cae o se aísla el nodo primario de MongoDB:** Los nodos secundarios detectan la pérdida de conexión y eligen un nuevo primario en pocos segundos. Durante ese breve lapso, las lecturas del catálogo pueden continuar atendiéndose desde los secundarios disponibles, mientras que las escrituras se reintentan brevemente (`retryWrites`) o se detienen hasta tener un nuevo primario activo. El antiguo primario deja de aceptar escrituras para evitar conflictos.
+## Trade-off asumido
 
-2. **Si la API pierde conexión total con la base de datos:** No es seguro aceptar cambios ni devolver información inventada. En ese escenario, la aplicación corta la espera mediante timeouts definidos y responde de manera controlada con un código HTTP `503 Service Unavailable`, informando al cliente que el servicio no está disponible temporalmente para que pueda reintentar más tarde.
-
-3. **Si hay retraso en la replicación entre nodos:** Un cliente que consulta el listado justo después de una actualización podría ver el valor anterior durante un instante. Si la operación necesita el dato más reciente al momento (por ejemplo, al editar un producto o confirmar una compra), se lee directamente del primario o se usa la respuesta que devolvió la propia escritura.
-
-## Cómo lo reflejamos en el proyecto
-
-Para llevar estos principios a la práctica sin afectar el funcionamiento actual con la base de datos local, dejamos dos ajustes concretos:
-
-- **Manejo controlado de caídas de base de datos:** En `GlobalExceptionHandler` capturamos los errores de disponibilidad de MongoDB (`DataAccessResourceFailureException` y `TransientDataAccessResourceException`) para responder con `503 Service Unavailable` en lugar de un error genérico `500`.
-- **Configuración lista para clúster:** Se dejó un perfil opcional en `application-cluster.yml` con los parámetros típicos de un Replica Set (`w=majority`, `retryWrites=true`, `retryReads=true`, `readPreference=secondaryPreferred` y timeouts de conexión), manteniendo `application.yml` sin cambios para desarrollo local.
-
-A futuro, si el tráfico crece, este equilibrio se puede fortalecer agregando una caché de solo lectura (por ejemplo Redis) para mantener el catálogo disponible incluso ante caídas más largas de la base de datos, y control de versiones en los productos para evitar conflictos cuando dos usuarios actualizan el mismo registro al mismo tiempo.
+Elegir CP significa aceptar que, ante una caída del nodo primario sin quórum o una pérdida de red hacia MongoDB, los usuarios recibirán temporalmente un error `503` y tendrán que reintentar. A cambio, garantizamos que todos los productos consultados y guardados respetan siempre las reglas del negocio: sin nombres duplicados, sin precios desactualizados y sin pérdida silenciosa de cambios en el inventario.

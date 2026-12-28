@@ -1,11 +1,13 @@
+C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\domain\Product.java
+C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\application\ProductController.java
+C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\application\ProductDTO.java
+C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\infrastructure\ConsistencyExecutor.java
 C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\application\ErrorResponse.java
 C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\domain\exception\InvalidProductException.java
 C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\domain\exception\DuplicateProductNameException.java
-C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\domain\Product.java
+C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\infrastructure\MongoConsistencyConfig.java
 C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\infrastructure\ProductRepository.java
 C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\ProductManagementApplication.java
 C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\application\GlobalExceptionHandler.java
-C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\application\ProductController.java
 C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\domain\exception\ProductNotFoundException.java
-C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\application\ProductDTO.java
 C:\Users\andre\OneDrive\Escritorio\challenge-51f2ca83-9b30-452d-96ab-163e65a4d1bb\src\main\java\com\example\productmanagement\application\ProductService.java

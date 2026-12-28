@@ -1,6 +1,7 @@
 package com.example.productmanagement.domain;
 
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Version;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
@@ -17,6 +18,9 @@ public class Product {
     private BigDecimal price;
     private int stock;
     private String category;
+
+    @Version
+    private Long version;
 
     public Product() {}
 
@@ -66,5 +70,13 @@ public class Product {
 
     public void setCategory(String category) {
         this.category = category;
+    }
+
+    public Long getVersion() {
+        return version;
+    }
+
+    public void setVersion(Long version) {
+        this.version = version;
     }
 }

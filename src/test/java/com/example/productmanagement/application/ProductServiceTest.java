@@ -4,13 +4,16 @@ import com.example.productmanagement.domain.Product;
 import com.example.productmanagement.domain.exception.DuplicateProductNameException;
 import com.example.productmanagement.domain.exception.InvalidProductException;
 import com.example.productmanagement.domain.exception.ProductNotFoundException;
+import com.example.productmanagement.infrastructure.ConsistencyExecutor;
 import com.example.productmanagement.infrastructure.ProductRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.TransientDataAccessResourceException;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -26,8 +29,13 @@ class ProductServiceTest {
     @Mock
     private ProductRepository productRepository;
 
-    @InjectMocks
     private ProductService productService;
+
+    @BeforeEach
+    void setUp() {
+        ConsistencyExecutor consistencyExecutor = new ConsistencyExecutor(2, 0);
+        productService = new ProductService(productRepository, consistencyExecutor);
+    }
 
     @Test
     void getAllProducts_returnsListOfDTOs() {
@@ -45,6 +53,7 @@ class ProductServiceTest {
     @Test
     void getProductById_whenExists_returnsDTO() {
         Product product = new Product("1", "Laptop", new BigDecimal("1200.00"), 10, "Tecnología");
+        product.setVersion(1L);
         when(productRepository.findById("1")).thenReturn(Optional.of(product));
 
         ProductDTO result = productService.getProductById("1");
@@ -52,6 +61,7 @@ class ProductServiceTest {
         assertEquals("1", result.id());
         assertEquals("Laptop", result.name());
         assertEquals(new BigDecimal("1200.00"), result.price());
+        assertEquals(1L, result.version());
     }
 
     @Test
@@ -62,12 +72,35 @@ class ProductServiceTest {
     }
 
     @Test
+    void getProductById_whenTransientNetworkFailureThenRecovers_retriesAndSucceeds() {
+        Product product = new Product("1", "Laptop", new BigDecimal("1200.00"), 10, "Tecnología");
+        when(productRepository.findById("1"))
+                .thenThrow(new TransientDataAccessResourceException("Elección de primario en curso"))
+                .thenReturn(Optional.of(product));
+
+        ProductDTO result = productService.getProductById("1");
+
+        assertEquals("Laptop", result.name());
+        verify(productRepository, times(2)).findById("1");
+    }
+
+    @Test
+    void getProductById_whenPartitionPersists_failsAfterMaxRetries() {
+        when(productRepository.findById("1"))
+                .thenThrow(new TransientDataAccessResourceException("Partición persistente"));
+
+        assertThrows(TransientDataAccessResourceException.class, () -> productService.getProductById("1"));
+        verify(productRepository, times(3)).findById("1");
+    }
+
+    @Test
     void createProduct_whenValid_normalizesAndSaves() {
         ProductDTO input = new ProductDTO("custom-id", "  Teclado Mecánico  ", new BigDecimal("89.99"), 15, "  Periféricos  ");
         when(productRepository.existsByNameIgnoreCase("Teclado Mecánico")).thenReturn(false);
         when(productRepository.save(any(Product.class))).thenAnswer(invocation -> {
             Product toSave = invocation.getArgument(0);
             toSave.setId("generated-id");
+            toSave.setVersion(0L);
             return toSave;
         });
 
@@ -79,6 +112,7 @@ class ProductServiceTest {
         assertEquals("generated-id", result.id());
         assertEquals("Teclado Mecánico", result.name());
         assertEquals("Periféricos", result.category());
+        assertEquals(0L, result.version());
         assertEquals("Teclado Mecánico", captor.getValue().getName());
     }
 
@@ -118,7 +152,8 @@ class ProductServiceTest {
     @Test
     void updateProduct_whenKeepingOwnName_succeeds() {
         Product existing = new Product("1", "Laptop", new BigDecimal("1200.00"), 10, "Tecnología");
-        ProductDTO updateDTO = new ProductDTO(null, "laptop", new BigDecimal("1150.00"), 8, "Computación");
+        existing.setVersion(2L);
+        ProductDTO updateDTO = new ProductDTO(null, "laptop", new BigDecimal("1150.00"), 8, "Computación", 2L);
 
         when(productRepository.findById("1")).thenReturn(Optional.of(existing));
         when(productRepository.findByNameIgnoreCase("laptop")).thenReturn(Optional.of(existing));
@@ -131,6 +166,18 @@ class ProductServiceTest {
         assertEquals(new BigDecimal("1150.00"), result.price());
         assertEquals(8, result.stock());
         assertEquals("Computación", result.category());
+    }
+
+    @Test
+    void updateProduct_whenStaleVersion_throwsOptimisticLockingFailureException() {
+        Product existing = new Product("1", "Laptop", new BigDecimal("1200.00"), 10, "Tecnología");
+        existing.setVersion(3L);
+        ProductDTO staleUpdate = new ProductDTO(null, "Laptop", new BigDecimal("1100.00"), 9, "Tecnología", 1L);
+
+        when(productRepository.findById("1")).thenReturn(Optional.of(existing));
+
+        assertThrows(OptimisticLockingFailureException.class, () -> productService.updateProduct("1", staleUpdate));
+        verify(productRepository, never()).save(any());
     }
 
     @Test

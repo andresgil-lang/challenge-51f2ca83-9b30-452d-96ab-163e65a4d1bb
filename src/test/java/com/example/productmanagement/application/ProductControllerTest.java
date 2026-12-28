@@ -10,6 +10,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -145,5 +146,18 @@ class ProductControllerTest {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.status").value(503))
                 .andExpect(jsonPath("$.message").value("La base de datos no está disponible temporalmente. Intente nuevamente más tarde."));
+    }
+
+    @Test
+    void updateProduct_whenVersionConflict_returns409Conflict() throws Exception {
+        ProductDTO request = new ProductDTO(null, "Laptop", new BigDecimal("1100.00"), 5, "Tecnología", 1L);
+        when(productService.updateProduct(eq("1"), any(ProductDTO.class)))
+                .thenThrow(new OptimisticLockingFailureException("Conflicto de versión"));
+
+        mockMvc.perform(put("/products/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
     }
 }
