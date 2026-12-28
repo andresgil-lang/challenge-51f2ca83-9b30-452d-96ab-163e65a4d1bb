@@ -1,15 +1,21 @@
 package com.example.productmanagement.application;
 
 import com.example.productmanagement.domain.Product;
+import com.example.productmanagement.domain.event.ProductChangedEvent;
 import com.example.productmanagement.domain.exception.DuplicateProductNameException;
 import com.example.productmanagement.domain.exception.InvalidProductException;
 import com.example.productmanagement.domain.exception.ProductNotFoundException;
 import com.example.productmanagement.infrastructure.ConsistencyExecutor;
+import com.example.productmanagement.infrastructure.ProductCatalogCache;
 import com.example.productmanagement.infrastructure.ProductRepository;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 
 @Service
@@ -17,27 +23,47 @@ public class ProductService {
 
     private final ProductRepository productRepository;
     private final ConsistencyExecutor consistencyExecutor;
+    private final ProductCatalogCache catalogCache;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public ProductService(ProductRepository productRepository, ConsistencyExecutor consistencyExecutor) {
+    public ProductService(
+            ProductRepository productRepository,
+            ConsistencyExecutor consistencyExecutor,
+            ProductCatalogCache catalogCache,
+            ApplicationEventPublisher eventPublisher) {
         this.productRepository = productRepository;
         this.consistencyExecutor = consistencyExecutor;
+        this.catalogCache = catalogCache;
+        this.eventPublisher = eventPublisher;
     }
 
     public List<ProductDTO> getAllProducts() {
-        return consistencyExecutor.executeWithRetry(() ->
-                productRepository.findAll()
-                        .stream()
-                        .map(ProductDTO::new)
-                        .toList()
-        );
+        try {
+            List<ProductDTO> products = consistencyExecutor.executeWithRetry(() ->
+                    productRepository.findAll()
+                            .stream()
+                            .map(ProductDTO::new)
+                            .toList()
+            );
+            catalogCache.putAll(products);
+            return products;
+        } catch (DataAccessResourceFailureException | TransientDataAccessResourceException ex) {
+            return catalogCache.getCatalogFallback().orElseThrow(() -> ex);
+        }
     }
 
     public ProductDTO getProductById(String id) {
-        return consistencyExecutor.executeWithRetry(() -> {
-            Product product = productRepository.findById(id)
-                    .orElseThrow(() -> new ProductNotFoundException(id));
-            return new ProductDTO(product);
-        });
+        try {
+            ProductDTO product = consistencyExecutor.executeWithRetry(() -> {
+                Product found = productRepository.findById(id)
+                        .orElseThrow(() -> new ProductNotFoundException(id));
+                return new ProductDTO(found);
+            });
+            catalogCache.put(product);
+            return product;
+        } catch (DataAccessResourceFailureException | TransientDataAccessResourceException ex) {
+            return catalogCache.getProductFallback(id).orElseThrow(() -> ex);
+        }
     }
 
     public ProductDTO createProduct(ProductDTO productDTO) {
@@ -46,7 +72,7 @@ public class ProductService {
         String normalizedName = productDTO.name().trim();
         String normalizedCategory = productDTO.category().trim();
 
-        return consistencyExecutor.executeWithRetry(() -> {
+        ProductDTO created = consistencyExecutor.executeWithRetry(() -> {
             if (productRepository.existsByNameIgnoreCase(normalizedName)) {
                 throw new DuplicateProductNameException(normalizedName);
             }
@@ -62,6 +88,14 @@ public class ProductService {
             Product savedProduct = productRepository.save(product);
             return new ProductDTO(savedProduct);
         });
+
+        catalogCache.put(created);
+        eventPublisher.publishEvent(new ProductChangedEvent(
+                created.id(),
+                ProductChangedEvent.EventType.CREATED,
+                Instant.now()
+        ));
+        return created;
     }
 
     public ProductDTO updateProduct(String id, ProductDTO productDTO) {
@@ -70,7 +104,7 @@ public class ProductService {
         String normalizedName = productDTO.name().trim();
         String normalizedCategory = productDTO.category().trim();
 
-        return consistencyExecutor.executeWithRetry(() -> {
+        ProductDTO updated = consistencyExecutor.executeWithRetry(() -> {
             Product existingProduct = productRepository.findById(id)
                     .orElseThrow(() -> new ProductNotFoundException(id));
 
@@ -94,6 +128,14 @@ public class ProductService {
             Product updatedProduct = productRepository.save(existingProduct);
             return new ProductDTO(updatedProduct);
         });
+
+        catalogCache.put(updated);
+        eventPublisher.publishEvent(new ProductChangedEvent(
+                updated.id(),
+                ProductChangedEvent.EventType.UPDATED,
+                Instant.now()
+        ));
+        return updated;
     }
 
     public void deleteProduct(String id) {
@@ -103,6 +145,13 @@ public class ProductService {
             }
             productRepository.deleteById(id);
         });
+
+        catalogCache.evict(id);
+        eventPublisher.publishEvent(new ProductChangedEvent(
+                id,
+                ProductChangedEvent.EventType.DELETED,
+                Instant.now()
+        ));
     }
 
     private void validateProductData(ProductDTO productDTO) {

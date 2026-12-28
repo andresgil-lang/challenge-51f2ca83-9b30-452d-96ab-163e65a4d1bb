@@ -1,10 +1,3 @@
-# Perfil opcional para despliegue en MongoDB Replica Set aplicando estrategia CP (Consistencia + Tolerancia a Particiones)
-# Activar con: --spring.profiles.active=cluster
-#
-# - readPreference=primary: todas las lecturas van al nodo primario para garantizar datos actualizados.
-# - w=majority & readConcernLevel=majority: confirma escrituras y lecturas sobre la mayoría de réplicas.
-# - retryWrites=true & retryReads=true: tolera micro-cortes o elecciones breves de primario.
-
 spring:
   data:
     mongodb:

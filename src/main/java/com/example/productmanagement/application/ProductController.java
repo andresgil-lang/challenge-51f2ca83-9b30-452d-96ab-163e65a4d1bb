@@ -11,14 +11,21 @@ import java.util.List;
 public class ProductController {
 
     private final ProductService productService;
+    private final CatalogSummaryService catalogSummaryService;
 
-    public ProductController(ProductService productService) {
+    public ProductController(ProductService productService, CatalogSummaryService catalogSummaryService) {
         this.productService = productService;
+        this.catalogSummaryService = catalogSummaryService;
     }
 
     @GetMapping
     public ResponseEntity<List<ProductDTO>> getAllProducts() {
         return ResponseEntity.ok(productService.getAllProducts());
+    }
+
+    @GetMapping("/summary")
+    public ResponseEntity<CatalogSummaryDTO> getCatalogSummary() {
+        return ResponseEntity.ok(catalogSummaryService.getSummary());
     }
 
     @GetMapping("/{id}")

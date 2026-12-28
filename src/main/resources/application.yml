@@ -15,3 +15,6 @@ app:
     connect-timeout-ms: 3000
     max-retries: 2
     retry-delay-ms: 150
+  base:
+    cache-ttl-seconds: 30
+    reconciliation-interval-ms: 60000

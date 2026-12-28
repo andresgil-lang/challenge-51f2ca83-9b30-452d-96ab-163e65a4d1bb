@@ -15,7 +15,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -37,6 +39,9 @@ class ProductControllerTest {
 
     @MockBean
     private ProductService productService;
+
+    @MockBean
+    private CatalogSummaryService catalogSummaryService;
 
     @Test
     void getAllProducts_returnsOkAndList() throws Exception {
@@ -159,5 +164,23 @@ class ProductControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409));
+    }
+
+    @Test
+    void getCatalogSummary_returns200WithEventualSummary() throws Exception {
+        CatalogSummaryDTO summary = new CatalogSummaryDTO(
+                3,
+                45,
+                Map.of("Tecnología", 2L, "Accesorios", 1L),
+                Instant.now(),
+                "CONVERGED"
+        );
+        when(catalogSummaryService.getSummary()).thenReturn(summary);
+
+        mockMvc.perform(get("/products/summary"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalProducts").value(3))
+                .andExpect(jsonPath("$.totalStock").value(45))
+                .andExpect(jsonPath("$.consistencyState").value("CONVERGED"));
     }
 }

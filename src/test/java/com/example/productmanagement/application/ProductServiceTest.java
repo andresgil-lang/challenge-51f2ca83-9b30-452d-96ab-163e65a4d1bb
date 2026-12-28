@@ -1,10 +1,12 @@
 package com.example.productmanagement.application;
 
 import com.example.productmanagement.domain.Product;
+import com.example.productmanagement.domain.event.ProductChangedEvent;
 import com.example.productmanagement.domain.exception.DuplicateProductNameException;
 import com.example.productmanagement.domain.exception.InvalidProductException;
 import com.example.productmanagement.domain.exception.ProductNotFoundException;
 import com.example.productmanagement.infrastructure.ConsistencyExecutor;
+import com.example.productmanagement.infrastructure.ProductCatalogCache;
 import com.example.productmanagement.infrastructure.ProductRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +14,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.TransientDataAccessResourceException;
 
@@ -29,12 +33,17 @@ class ProductServiceTest {
     @Mock
     private ProductRepository productRepository;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
+    private ProductCatalogCache catalogCache;
     private ProductService productService;
 
     @BeforeEach
     void setUp() {
         ConsistencyExecutor consistencyExecutor = new ConsistencyExecutor(2, 0);
-        productService = new ProductService(productRepository, consistencyExecutor);
+        catalogCache = new ProductCatalogCache(30);
+        productService = new ProductService(productRepository, consistencyExecutor, catalogCache, eventPublisher);
     }
 
     @Test
@@ -51,6 +60,20 @@ class ProductServiceTest {
     }
 
     @Test
+    void getAllProducts_whenDatabaseUnavailableAndCacheHasSnapshot_returnsFallbackCatalog() {
+        Product p1 = new Product("1", "Laptop", new BigDecimal("1200.00"), 10, "Tecnología");
+        when(productRepository.findAll())
+                .thenReturn(List.of(p1))
+                .thenThrow(new DataAccessResourceFailureException("MongoDB caída"));
+
+        assertEquals(1, productService.getAllProducts().size());
+
+        List<ProductDTO> fallback = productService.getAllProducts();
+        assertEquals(1, fallback.size());
+        assertEquals("Laptop", fallback.get(0).name());
+    }
+
+    @Test
     void getProductById_whenExists_returnsDTO() {
         Product product = new Product("1", "Laptop", new BigDecimal("1200.00"), 10, "Tecnología");
         product.setVersion(1L);
@@ -62,6 +85,19 @@ class ProductServiceTest {
         assertEquals("Laptop", result.name());
         assertEquals(new BigDecimal("1200.00"), result.price());
         assertEquals(1L, result.version());
+    }
+
+    @Test
+    void getProductById_whenDatabaseUnavailableAndProductCached_returnsCachedProduct() {
+        Product product = new Product("1", "Laptop", new BigDecimal("1200.00"), 10, "Tecnología");
+        when(productRepository.findById("1"))
+                .thenReturn(Optional.of(product))
+                .thenThrow(new DataAccessResourceFailureException("MongoDB caída"));
+
+        productService.getProductById("1");
+
+        ProductDTO fallback = productService.getProductById("1");
+        assertEquals("Laptop", fallback.name());
     }
 
     @Test
@@ -85,7 +121,7 @@ class ProductServiceTest {
     }
 
     @Test
-    void getProductById_whenPartitionPersists_failsAfterMaxRetries() {
+    void getProductById_whenPartitionPersistsAndCacheEmpty_failsAfterMaxRetries() {
         when(productRepository.findById("1"))
                 .thenThrow(new TransientDataAccessResourceException("Partición persistente"));
 
@@ -94,7 +130,7 @@ class ProductServiceTest {
     }
 
     @Test
-    void createProduct_whenValid_normalizesAndSaves() {
+    void createProduct_whenValid_normalizesSavesAndPublishesEvent() {
         ProductDTO input = new ProductDTO("custom-id", "  Teclado Mecánico  ", new BigDecimal("89.99"), 15, "  Periféricos  ");
         when(productRepository.existsByNameIgnoreCase("Teclado Mecánico")).thenReturn(false);
         when(productRepository.save(any(Product.class))).thenAnswer(invocation -> {
@@ -108,6 +144,7 @@ class ProductServiceTest {
 
         ArgumentCaptor<Product> captor = ArgumentCaptor.forClass(Product.class);
         verify(productRepository).save(captor.capture());
+        verify(eventPublisher).publishEvent(any(ProductChangedEvent.class));
 
         assertEquals("generated-id", result.id());
         assertEquals("Teclado Mecánico", result.name());
@@ -122,6 +159,7 @@ class ProductServiceTest {
 
         assertThrows(InvalidProductException.class, () -> productService.createProduct(input));
         verify(productRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test
@@ -150,7 +188,7 @@ class ProductServiceTest {
     }
 
     @Test
-    void updateProduct_whenKeepingOwnName_succeeds() {
+    void updateProduct_whenKeepingOwnName_succeedsAndPublishesEvent() {
         Product existing = new Product("1", "Laptop", new BigDecimal("1200.00"), 10, "Tecnología");
         existing.setVersion(2L);
         ProductDTO updateDTO = new ProductDTO(null, "laptop", new BigDecimal("1150.00"), 8, "Computación", 2L);
@@ -166,6 +204,7 @@ class ProductServiceTest {
         assertEquals(new BigDecimal("1150.00"), result.price());
         assertEquals(8, result.stock());
         assertEquals("Computación", result.category());
+        verify(eventPublisher).publishEvent(any(ProductChangedEvent.class));
     }
 
     @Test
@@ -210,12 +249,13 @@ class ProductServiceTest {
     }
 
     @Test
-    void deleteProduct_whenExists_deletesProduct() {
+    void deleteProduct_whenExists_deletesProductAndPublishesEvent() {
         when(productRepository.existsById("1")).thenReturn(true);
 
         productService.deleteProduct("1");
 
         verify(productRepository).deleteById("1");
+        verify(eventPublisher).publishEvent(any(ProductChangedEvent.class));
     }
 
     @Test
