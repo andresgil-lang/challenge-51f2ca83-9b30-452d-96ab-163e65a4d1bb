@@ -3,7 +3,9 @@ package com.example.productmanagement.application;
 import com.example.productmanagement.domain.exception.DuplicateProductNameException;
 import com.example.productmanagement.domain.exception.InvalidProductException;
 import com.example.productmanagement.domain.exception.ProductNotFoundException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -38,6 +40,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleUnreadableMessage(HttpMessageNotReadableException ex) {
         return buildResponse(HttpStatus.BAD_REQUEST, "El formato del cuerpo de la solicitud es inválido");
+    }
+
+    @ExceptionHandler({DataAccessResourceFailureException.class, TransientDataAccessResourceException.class})
+    public ResponseEntity<ErrorResponse> handleDatabaseUnavailable(RuntimeException ex) {
+        return buildResponse(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "La base de datos no está disponible temporalmente. Intente nuevamente más tarde."
+        );
     }
 
     @ExceptionHandler(Exception.class)

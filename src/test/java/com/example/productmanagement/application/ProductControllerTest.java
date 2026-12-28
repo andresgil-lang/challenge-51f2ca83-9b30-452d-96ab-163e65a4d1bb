@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -130,5 +131,19 @@ class ProductControllerTest {
         mockMvc.perform(delete("/products/999"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void createProduct_whenDatabaseUnavailable_returns503ServiceUnavailable() throws Exception {
+        ProductDTO request = new ProductDTO(null, "Laptop", new BigDecimal("1200.00"), 10, "Tecnología");
+        when(productService.createProduct(any(ProductDTO.class)))
+                .thenThrow(new DataAccessResourceFailureException("MongoDB primary unreachable"));
+
+        mockMvc.perform(post("/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.message").value("La base de datos no está disponible temporalmente. Intente nuevamente más tarde."));
     }
 }

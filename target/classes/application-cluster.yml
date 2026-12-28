@@ -1,0 +1,13 @@
+# Perfil opcional para despliegue con MongoDB Replica Set (aplicación práctica del Teorema CAP)
+# Activar con: --spring.profiles.active=cluster
+#
+# - w=majority: garantiza consistencia fuerte en escrituras (CP) confirmando en la mayoría de nodos.
+# - retryWrites=true & retryReads=true: reintenta automáticamente ante fallos transitorios o elección de Primary.
+# - readPreference=secondaryPreferred: mejora la disponibilidad de lecturas (AP) usando nodos Secondary si el Primary no responde.
+# - serverSelectionTimeoutMS / connectTimeoutMS: evita bloqueos indefinidos ante particiones de red (fail-fast -> 503).
+
+spring:
+  data:
+    mongodb:
+      uri: mongodb://mongo-primary:27017,mongo-secondary-1:27017,mongo-secondary-2:27017/productmanagement?replicaSet=rs0&w=majority&retryWrites=true&retryReads=true&readPreference=secondaryPreferred&serverSelectionTimeoutMS=5000&connectTimeoutMS=3000
+      auto-index-creation: true
